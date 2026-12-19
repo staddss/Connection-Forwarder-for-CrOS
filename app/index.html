@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connection Forwarder for CrOS</title>
+  <link rel="manifest" href="/.well-known/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-top">
+        <div class="brand">
+          <img class="brand-icon" src="/icons/icon-192.png" alt="" width="40" height="40">
+          <div>
+            <h1>Connection Forwarder</h1>
+            <p class="subtitle">Isolated Web App · Direct Sockets API</p>
+          </div>
+        </div>
+
+        <div class="header-meta">
+          <div class="summary-pills" id="summary-pills" aria-live="polite">
+            <span class="pill" id="pill-running">稼働中: 0 / 0</span>
+            <span class="pill" id="pill-connections">接続中: 0</span>
+          </div>
+          <select id="lang-select" class="lang-select" data-i18n-aria="aria.language" aria-label="Language" title="Language">
+            <option value="ja">🇯🇵</option>
+            <option value="en">🇺🇸</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-success" id="btn-start-all" data-i18n="btn.startAll">すべて開始</button>
+        <button type="button" class="btn btn-warning" id="btn-stop-all" data-i18n="btn.stopAll">すべて停止</button>
+        <button type="button" class="btn btn-ghost" id="btn-export" data-i18n="btn.export">エクスポート</button>
+        <button type="button" class="btn btn-ghost" id="btn-import" data-i18n="btn.import">インポート</button>
+        <input type="file" id="import-file-input" accept="application/json,.json" hidden>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <section id="diagnostics-banner" class="banner" role="status" aria-live="polite"></section>
+
+      <section id="notice-bar" class="notice-bar" data-i18n-aria="aria.notice" aria-label="制限事項の案内">
+        <strong>利用上の注意:</strong>
+        Direct Sockets API の仕様により、待ち受けポートは <code>TCP: 32678〜65535</code>・<code>UDP: 1024〜65535</code> のみ利用できます。<br>
+        ポート転送はこのウィンドウを開いている間のみ有効です（最小化して動作させられます）。
+      </section>
+
+      <section class="panel" aria-labelledby="rules-heading">
+        <div class="panel-header">
+          <h2 id="rules-heading" data-i18n="heading.rules">転送ルール</h2>
+          <div class="rules-header-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-rule" data-i18n="btn.addRule">ルール追加</button>
+            <div class="preset-bar" id="quick-presets" data-i18n-aria="aria.quickPresets" aria-label="クイックプリセット"></div>
+          </div>
+        </div>
+        <div id="rules-container" class="rules-grid"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="logs-heading">
+        <div class="panel-header">
+          <h2 id="logs-heading" data-i18n="heading.logs">接続ログ</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-logs" data-i18n="btn.clearLogs">クリア</button>
+        </div>
+        <div id="log-container" class="log-container" role="log" aria-live="polite">
+          <ul id="log-list" class="log-list"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="rule-dialog" class="rule-dialog" aria-labelledby="rule-dialog-title">
+    <form id="rule-form" method="dialog" novalidate>
+      <div class="dialog-header">
+        <h2 id="rule-dialog-title" data-i18n="dialog.addTitle">転送ルールを追加</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-dialog-close" data-i18n-aria="aria.close" aria-label="閉じる">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="preset-section">
+          <span class="field-label" data-i18n="dialog.applyPreset">プリセットを適用:</span>
+          <div id="dialog-presets" class="preset-buttons"></div>
+        </div>
+
+        <input type="hidden" id="rule-id">
+
+        <div class="form-field">
+          <label for="rule-name" data-i18n="field.name">ルール名</label>
+          <input type="text" id="rule-name" name="name" data-i18n-placeholder="placeholder.name" placeholder="例: Baguette Web Server">
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="rule-protocol" data-i18n="field.protocol">プロトコル</label>
+            <select id="rule-protocol" name="protocol">
+              <option value="TCP">TCP</option>
+              <option value="UDP">UDP</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="rule-listen-port" data-i18n="field.listenPort">待ち受けポート (Chromebook側)</label>
+            <input type="number" id="rule-listen-port" name="listenPort" min="32678" max="65535" step="1" required placeholder="38080">
+            <span class="field-hint" id="listen-port-hint">TCP は 32678〜65535</span>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="rule-listen-select" data-i18n="field.listenSelect">待ち受けアドレス</label>
+            <select id="rule-listen-select"></select>
+          </div>
+          <div class="form-field">
+            <label for="rule-listen-custom" data-i18n="field.listenCustom">待ち受けアドレス (直接入力)</label>
+            <input type="text" id="rule-listen-custom" name="listenAddress" placeholder="0.0.0.0" required>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="rule-target-select" data-i18n="field.targetSelect">転送先プリセット</label>
+            <select id="rule-target-select"></select>
+          </div>
+          <div class="form-field">
+            <label for="rule-target-port" data-i18n="field.targetPort">転送先ポート</label>
+            <input type="number" id="rule-target-port" name="targetPort" min="1" max="65535" step="1" required placeholder="8080">
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="rule-target-custom" data-i18n="field.targetCustom">転送先アドレス (ホスト名またはIP)</label>
+          <input type="text" id="rule-target-custom" name="targetAddress" placeholder="127.0.0.1" required>
+        </div>
+
+        <label class="checkbox-field">
+          <input type="checkbox" id="rule-autostart" name="autoStart">
+          <span data-i18n="field.autoStart">アプリ起動時に自動で転送を開始する</span>
+        </label>
+
+        <div id="rule-errors" class="error-box" role="alert" hidden></div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" id="btn-dialog-cancel" data-i18n="btn.cancel">キャンセル</button>
+        <button type="submit" class="btn btn-primary" id="btn-dialog-save" data-i18n="btn.save">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="rule-dialog confirm-dialog" aria-labelledby="confirm-dialog-title">
+    <div class="dialog-header">
+      <h2 id="confirm-dialog-title" data-i18n="confirm.title">ルールの削除確認</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-confirm-close" data-i18n-aria="aria.close" aria-label="閉じる">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p id="confirm-dialog-message" class="confirm-message"></p>
+      <p id="confirm-dialog-detail" class="confirm-detail"></p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" id="btn-confirm-cancel" data-i18n="btn.cancel">キャンセル</button>
+      <button type="button" class="btn btn-danger" id="btn-confirm-ok" data-i18n="btn.confirmDelete">削除する</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
