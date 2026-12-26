@@ -1,4 +1,4 @@
-# Connection Forwarder for CrOS
+# Connection Forwarder for ChromeOS
 
 ChromeOS（Baguette Linux / Android ARCVM）向けの **Isolated Web App（IWA）＋ Direct Sockets API** 版ポート転送アプリです。  
 従来のChromeアプリ版 [Connection Forwarder](https://github.com/kzahel/connection-forwarder) の代替として、外部PCやスマホ（同一LAN）からChromebook内のローカルサーバーへTCP/UDP接続を転送します。  
